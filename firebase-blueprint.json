@@ -1,0 +1,488 @@
+{
+  "entities": {
+    "Product": {
+      "title": "Product",
+      "description": "An Ayurvedic product displayed for sale on the storefront and managed in the Owner's Corner.",
+      "type": "object",
+      "properties": {
+        "sku": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Unique product SKU code."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100,
+          "description": "Display name of the Ayurvedic product."
+        },
+        "sanskritName": {
+          "type": "string",
+          "maxLength": 100,
+          "description": "Classical Sanskrit or botanical name."
+        },
+        "category": {
+          "type": "string",
+          "enum": [
+            "Classical Herbs",
+            "Rasayana & Immunity",
+            "Herbal Oils",
+            "Skin & Hair Care",
+            "Digestive Care",
+            "Teas & Infusions"
+          ],
+          "description": "Primary Ayurvedic product category."
+        },
+        "weight": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "description": "Net weight or volume label (e.g., 100 g, 30 ml)."
+        },
+        "price": {
+          "type": "number",
+          "description": "Regular MRP price in INR."
+        },
+        "salePrice": {
+          "type": "number",
+          "description": "Discounted sale price in INR (0 if no active discount)."
+        },
+        "stock": {
+          "type": "integer",
+          "description": "Current inventory unit count."
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 1200,
+          "description": "Customer-facing product summary and benefits."
+        },
+        "ingredients": {
+          "type": "string",
+          "maxLength": 600,
+          "description": "Key Ayurvedic herbs and base ingredients."
+        },
+        "usage": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "Recommended daily usage or application method."
+        },
+        "imageUrl": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "Optional image path or URL; empty renders a botanical label card."
+        },
+        "isFeatured": {
+          "type": "boolean",
+          "description": "Highlights product in the top display selection."
+        },
+        "isActive": {
+          "type": "boolean",
+          "description": "Controls public visibility on the online storefront."
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID of the owner who created this product."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last update."
+        }
+      },
+      "required": [
+        "sku",
+        "name",
+        "sanskritName",
+        "category",
+        "weight",
+        "price",
+        "salePrice",
+        "stock",
+        "description",
+        "ingredients",
+        "usage",
+        "imageUrl",
+        "isFeatured",
+        "isActive",
+        "ownerId",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Order": {
+      "title": "Order",
+      "description": "A customer order placed through the storefront checkout. Contains customer PII restricted solely to the owner.",
+      "type": "object",
+      "properties": {
+        "orderRef": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 24,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Human-readable order reference ID (e.g., VV-1042)."
+        },
+        "customerName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100,
+          "description": "Customer full name."
+        },
+        "phone": {
+          "type": "string",
+          "minLength": 7,
+          "maxLength": 20,
+          "description": "Customer contact phone number."
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Optional customer email address."
+        },
+        "address": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 300,
+          "description": "Street delivery address."
+        },
+        "city": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80,
+          "description": "City or district."
+        },
+        "postalCode": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 16,
+          "description": "Delivery postal / PIN code."
+        },
+        "paymentMode": {
+          "type": "string",
+          "enum": [
+            "Cash on Delivery",
+            "UPI on Delivery",
+            "Store Pickup"
+          ],
+          "description": "Chosen settlement method."
+        },
+        "items": {
+          "type": "array",
+          "description": "Bounded list of up to 25 ordered line items."
+        },
+        "subtotal": {
+          "type": "number",
+          "description": "Sum of line item totals."
+        },
+        "deliveryFee": {
+          "type": "number",
+          "description": "Delivery charge applied."
+        },
+        "totalAmount": {
+          "type": "number",
+          "description": "Final payable order total."
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "pending",
+            "confirmed",
+            "packed",
+            "delivered",
+            "cancelled"
+          ],
+          "description": "Fulfillment workflow status."
+        },
+        "customerNote": {
+          "type": "string",
+          "maxLength": 400,
+          "description": "Optional delivery or dosage note from the buyer."
+        },
+        "ownerNote": {
+          "type": "string",
+          "maxLength": 400,
+          "description": "Private fulfillment note editable only by the owner."
+        },
+        "customerUid": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "Firebase Auth UID of the signed-in customer, or empty string for guest checkout."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when order was placed."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of latest update."
+        }
+      },
+      "required": [
+        "orderRef",
+        "customerName",
+        "phone",
+        "email",
+        "address",
+        "city",
+        "postalCode",
+        "paymentMode",
+        "items",
+        "subtotal",
+        "deliveryFee",
+        "totalAmount",
+        "status",
+        "customerNote",
+        "ownerNote",
+        "customerUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CustomerProfile": {
+      "title": "CustomerProfile",
+      "description": "Private saved delivery details for a signed-in Google customer.",
+      "type": "object",
+      "properties": {
+        "fullName": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "phone": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "address": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "city": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "postalCode": {
+          "type": "string",
+          "maxLength": 16
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["fullName", "phone", "address", "city", "postalCode", "updatedAt"]
+    },
+    "StoreSettings": {
+      "title": "StoreSettings",
+      "description": "Publicly displayed dispensary settings editable only inside Owner's Corner.",
+      "type": "object",
+      "properties": {
+        "storeName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80,
+          "description": "Brand title shown on the storefront."
+        },
+        "tagline": {
+          "type": "string",
+          "maxLength": 180,
+          "description": "Short dispensary subtitle used in hero and footer."
+        },
+        "bannerText": {
+          "type": "string",
+          "maxLength": 140,
+          "description": "Optional slim sale announcement banner copy."
+        },
+        "bannerActive": {
+          "type": "boolean",
+          "description": "Controls whether the top announcement strip is shown."
+        },
+        "freeDeliveryThreshold": {
+          "type": "number",
+          "description": "Order subtotal qualifying for free delivery."
+        },
+        "deliveryFee": {
+          "type": "number",
+          "description": "Flat delivery charge below threshold."
+        },
+        "contactPhone": {
+          "type": "string",
+          "maxLength": 30,
+          "description": "Public dispensary phone number."
+        },
+        "contactEmail": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Public dispensary email address."
+        },
+        "address": {
+          "type": "string",
+          "maxLength": 240,
+          "description": "Physical dispensary location."
+        },
+        "businessHours": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Store operating hours."
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID of the owner who last saved settings."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last settings update."
+        }
+      },
+      "required": [
+        "storeName",
+        "tagline",
+        "bannerText",
+        "bannerActive",
+        "freeDeliveryThreshold",
+        "deliveryFee",
+        "contactPhone",
+        "contactEmail",
+        "address",
+        "businessHours",
+        "ownerId",
+        "updatedAt"
+      ]
+    },
+    "AdminMember": {
+      "title": "AdminMember",
+      "description": "Authorized Owner's Corner access record keyed by Firebase Auth UID.",
+      "type": "object",
+      "properties": {
+        "label": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80,
+          "description": "Display label for the authorized owner."
+        },
+        "role": {
+          "type": "string",
+          "enum": ["owner", "manager"],
+          "description": "Access level inside Owner's Corner."
+        },
+        "active": {
+          "type": "boolean",
+          "description": "Whether this account currently holds access."
+        },
+        "addedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID of the owner who granted access."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when granted."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of latest update."
+        }
+      },
+      "required": [
+        "label",
+        "role",
+        "active",
+        "addedBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ProductImage": {
+      "title": "ProductImage",
+      "description": "Compressed owner-uploaded JPEG/WebP product or hero banner photo stored separately from catalog documents.",
+      "type": "object",
+      "properties": {
+        "dataUrl": {
+          "type": "string",
+          "minLength": 30,
+          "maxLength": 350000,
+          "pattern": "^data:image/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$",
+          "description": "Base64 encoded compressed image data URL."
+        },
+        "mimeType": {
+          "type": "string",
+          "enum": ["image/jpeg", "image/png", "image/webp"],
+          "description": "MIME type of the compressed photo."
+        },
+        "altText": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Accessible description of the photo."
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID of the owner who uploaded this photo."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of upload or edit."
+        }
+      },
+      "required": ["dataUrl", "mimeType", "altText", "ownerId", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/products/{productId}": {
+      "schema": {
+        "$ref": "#/entities/Product"
+      },
+      "description": "Public Ayurvedic catalog items; only active items are publicly readable, all mutations restricted to Owner's Corner admins."
+    },
+    "/orders/{orderId}": {
+      "schema": {
+        "$ref": "#/entities/Order"
+      },
+      "description": "Customer order drop-box; write-only on create with strict validation, read/list/update/delete restricted strictly to Owner's Corner admins."
+    },
+    "/storeSettings/{settingId}": {
+      "schema": {
+        "$ref": "#/entities/StoreSettings"
+      },
+      "description": "Storefront display configuration document (main); publicly readable via get, mutations restricted strictly to Owner's Corner admins."
+    },
+    "/admins/{adminUid}": {
+      "schema": {
+        "$ref": "#/entities/AdminMember"
+      },
+      "description": "Owner's Corner access control list keyed by verified Firebase Auth UID."
+    },
+    "/productImages/{imageId}": {
+      "schema": {
+        "$ref": "#/entities/ProductImage"
+      },
+      "description": "Compressed owner-uploaded product and hero photos; public get, list/create/update/delete restricted to Owner's Corner admins."
+    },
+    "/customers/{userId}": {
+      "schema": {
+        "$ref": "#/entities/CustomerProfile"
+      },
+      "description": "Private saved delivery details readable and writable solely by the matching verified Firebase Auth UID."
+    }
+  }
+}

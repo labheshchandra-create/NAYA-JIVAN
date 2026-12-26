@@ -1,0 +1,34 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Cormorant Garamond", Georgia, serif;
+  --font-sans: "DM Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
+  --color-canvas: #F8F9F7;
+  --color-surface: #FFFFFF;
+  --color-stone-tint: #F1F3EE;
+  --color-border-hairline: #E0E5DC;
+  --color-ink: #18221D;
+  --color-ink-muted: #526058;
+  --color-forest: #1F4A38;
+  --color-forest-hover: #17382A;
+  --color-brass: #9A6B25;
+}
+
+html {
+  scroll-behavior: smooth;
+  font-family: var(--font-sans);
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+.font-mono-nums {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}

@@ -1,0 +1,6 @@
+{
+  "name": "Vaidya Vana",
+  "description": "Ayurvedic online display and storefront with a protected Owner's Corner for managing products, inventory, orders, and sales.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
