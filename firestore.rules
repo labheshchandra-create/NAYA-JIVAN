@@ -28,13 +28,18 @@ service cloud.firestore {
       return isSignedIn() && request.auth.token.email_verified == true;
     }
 
+    function isPasswordAuth() {
+      return isSignedIn() && request.auth.token.firebase.sign_in_provider == 'password';
+    }
+
     function isOwnerEmail() {
-      return isVerified() && request.auth.token.email == 'labheshchandra@gmail.com';
+      return isVerified() && isPasswordAuth() && request.auth.token.email == 'labheshchandra@gmail.com';
     }
 
     function isAdmin() {
       return isOwnerEmail() || (
         isVerified() &&
+        isPasswordAuth() &&
         exists(/databases/$(database)/documents/admins/$(request.auth.uid)) &&
         get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.active == true
       );

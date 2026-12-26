@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ArrowRight, Check, Lock, Search } from 'lucide-react';
+import { ArrowRight, Check, Lock, MessageCircle, Phone, Search } from 'lucide-react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import { collection, doc, getDoc, getDocs, limit, query, where } from 'firebase/firestore';
 import { auth, db } from './lib/firebase';
 import { fetchUploadedImage, HERO_IMAGE_DOC_ID } from './lib/imageUpload';
 import {
+  buildTelUrl,
+  buildWhatsAppUrl,
   CATEGORIES,
   DEFAULT_STORE_SETTINGS,
   formatINR,
@@ -94,9 +96,19 @@ export default function App() {
 
       if (settingsSnap && settingsSnap.exists()) {
         const data = settingsSnap.data() as StoreSettings;
+        const normalizedName =
+          !data.storeName?.trim() || data.storeName.trim() === 'Naya Jeevan'
+            ? DEFAULT_STORE_SETTINGS.storeName
+            : data.storeName;
+        const normalizedTagline = data.tagline
+          ? data.tagline.replace(/Naya Jeevan/g, 'Nya Jiwan')
+          : DEFAULT_STORE_SETTINGS.tagline;
         setStoreSettings({
           ...DEFAULT_STORE_SETTINGS,
           ...data,
+          storeName: normalizedName,
+          tagline: normalizedTagline,
+          contactPhone: data.contactPhone?.trim() || DEFAULT_STORE_SETTINGS.contactPhone,
         });
       }
 
@@ -213,6 +225,12 @@ export default function App() {
     return ['All', ...CATEGORIES.filter((c) => present.has(c))];
   }, [catalog]);
 
+  const contactTelUrl = buildTelUrl(storeSettings.contactPhone);
+  const contactWhatsAppUrl = buildWhatsAppUrl(
+    storeSettings.contactPhone,
+    `Hello ${storeSettings.storeName}, I would like to enquire about your Ayurvedic products.`
+  );
+
   return (
     <div className="min-h-screen flex flex-col bg-[#F8F9F7] text-[#18221D]">
       <StoreHeader
@@ -232,7 +250,11 @@ export default function App() {
       />
 
       {addedNotice && (
-        <div className="fixed bottom-5 right-5 z-40 bg-[#1F4A38] text-white px-4 py-2.5 text-xs font-medium flex items-center gap-2 shadow-sm">
+        <div
+          className={`fixed right-5 z-40 bg-[#1F4A38] text-white px-4 py-2.5 text-xs font-medium flex items-center gap-2 shadow-sm ${
+            activeView === 'store' && contactWhatsAppUrl ? 'bottom-20' : 'bottom-5'
+          }`}
+        >
           <Check className="w-3.5 h-3.5" />
           <span>{addedNotice}</span>
           <button
@@ -243,6 +265,19 @@ export default function App() {
             View Bag
           </button>
         </div>
+      )}
+
+      {activeView === 'store' && contactWhatsAppUrl && (
+        <a
+          href={contactWhatsAppUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label={`Chat with ${storeSettings.storeName} on WhatsApp`}
+          className="fixed bottom-5 right-5 z-30 inline-flex items-center gap-2 px-4 h-11 bg-[#1F4A38] text-white text-xs font-medium border border-[#17382A] hover:bg-[#17382A] transition-colors shadow-sm"
+        >
+          <MessageCircle className="w-4 h-4 shrink-0" />
+          <span>WhatsApp</span>
+        </a>
       )}
 
       {activeView === 'owner' ? (
@@ -582,11 +617,34 @@ export default function App() {
               </p>
             )}
           </div>
-          <div className="space-y-1.5 text-[#526058]">
+          <div className="space-y-2 text-[#526058]">
             <p className="font-medium text-[#18221D] mb-2">Dispensary Hours &amp; Contact</p>
             {storeSettings.businessHours && <p>{storeSettings.businessHours}</p>}
             {storeSettings.contactPhone && (
-              <p className="font-mono-nums">{storeSettings.contactPhone}</p>
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-2 pt-0.5">
+                {contactTelUrl ? (
+                  <a
+                    href={contactTelUrl}
+                    className="inline-flex items-center gap-1.5 font-mono-nums text-[#18221D] hover:text-[#1F4A38] hover:underline"
+                  >
+                    <Phone className="w-3.5 h-3.5 text-[#1F4A38]" />
+                    <span>{storeSettings.contactPhone}</span>
+                  </a>
+                ) : (
+                  <span className="font-mono-nums">{storeSettings.contactPhone}</span>
+                )}
+                {contactWhatsAppUrl && (
+                  <a
+                    href={contactWhatsAppUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[#1F4A38] border border-[#1F4A38] hover:bg-[#1F4A38] hover:text-white transition-colors"
+                  >
+                    <MessageCircle className="w-3.5 h-3.5" />
+                    <span>WhatsApp</span>
+                  </a>
+                )}
+              </div>
             )}
             {storeSettings.contactEmail && <p>{storeSettings.contactEmail}</p>}
           </div>
@@ -626,6 +684,8 @@ export default function App() {
 
       <ProductDetailModal
         product={selectedProduct}
+        storeName={storeSettings.storeName}
+        contactPhone={storeSettings.contactPhone}
         onClose={() => setSelectedProduct(null)}
         onAddToBag={handleAddToBag}
       />

@@ -185,7 +185,7 @@ export function ProductFormModal({
         >
           <div className="px-6 h-14 border-b border-[#E0E5DC] flex items-center justify-between shrink-0">
             <h2 className="font-display text-2xl font-semibold text-[#18221D]">
-              {editingProduct ? 'Edit Product' : 'Add Naya Jeevan Product'}
+              {editingProduct ? 'Edit Product' : 'Add Nya Jiwan Product'}
             </h2>
             <button
               type="button"
@@ -216,7 +216,7 @@ export function ProductFormModal({
                 ) : (
                   <ProductArtwork
                     imageUrl={imageUrl}
-                    name={name || 'Naya Jeevan'}
+                    name={name || 'Nya Jiwan'}
                     sanskritName={sanskritName}
                     category={category}
                     weight={weight}
@@ -304,7 +304,7 @@ export function ProductFormModal({
                   maxLength={VALIDATION_LIMITS.nameMax}
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  placeholder="Naya Jeevan Ashwagandha Churna"
+                  placeholder="Nya Jiwan Ashwagandha Churna"
                   className="w-full h-10 px-3 border border-[#D4DBD0] focus:outline-none focus:border-[#1F4A38]"
                 />
               </div>

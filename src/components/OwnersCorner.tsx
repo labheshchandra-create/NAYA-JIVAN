@@ -20,11 +20,15 @@ import {
 } from 'lucide-react';
 import {
   createUserWithEmailAndPassword,
+  EmailAuthProvider,
+  linkWithCredential,
+  reauthenticateWithPopup,
   sendEmailVerification,
   sendPasswordResetEmail,
   signInWithEmailAndPassword,
   signInWithPopup,
   signOut,
+  updatePassword,
   type User,
 } from 'firebase/auth';
 import {
@@ -66,7 +70,6 @@ import { ProductArtwork } from './ProductArtwork';
 import { ProductFormModal } from './ProductFormModal';
 
 type OwnerTab = 'overview' | 'products' | 'orders' | 'settings';
-type AuthMethodTab = 'password' | 'google';
 type PasswordMode = 'signin' | 'create';
 
 interface OwnersCornerProps {
@@ -99,13 +102,19 @@ const STATUS_STYLES: Record<OrderStatus, string> = {
 function mapFirebaseAuthError(err: unknown): string {
   const code = (err as { code?: string })?.code || '';
   if (code === 'auth/operation-not-allowed') {
-    return 'Email/Password login is not enabled yet in Firebase Console. Open Firebase Console → Authentication → Sign-in method → Enable "Email/Password", or sign in using Google right now.';
+    return 'Email/Password sign-in is currently turned OFF in Firebase Console. Enable "Email/Password" under Authentication → Sign-in method, then try again.';
   }
   if (code === 'auth/invalid-credential' || code === 'auth/wrong-password' || code === 'auth/user-not-found') {
-    return 'Incorrect User ID (email) or password. Please check your details and try again.';
+    return 'Password did not match, or no password has been set for this existing email yet. You do NOT need to delete your account — set or update your password below.';
   }
   if (code === 'auth/email-already-in-use') {
-    return 'An ID with this email already exists. Switch to "Sign In" or use "Forgot password?".';
+    return 'This email already exists in Firebase (for example from Google Sign-In). You do NOT need to delete your account — click "Save this password on existing account" below to link or update your password.';
+  }
+  if (code === 'auth/provider-already-linked') {
+    return 'A password is already linked to this account. Click "Send password link to email" below to reset it.';
+  }
+  if (code === 'auth/requires-recent-login') {
+    return 'Please verify your email once more in the popup to update the password.';
   }
   if (code === 'auth/weak-password') {
     return 'Password must be at least 6 characters long.';
@@ -119,8 +128,14 @@ function mapFirebaseAuthError(err: unknown): string {
   if (code === 'auth/popup-closed-by-user') {
     return '';
   }
-  return err instanceof Error ? err.message : 'Authentication failed. Please try again.';
+  const message = err instanceof Error ? err.message : 'Authentication failed. Please try again.';
+  return code ? `${message} (${code})` : message;
 }
+
+const FIREBASE_AUTH_PROVIDERS_URL =
+  'https://console.firebase.google.com/project/master-proton-7c43l/authentication/providers';
+const FIREBASE_AUTH_USERS_URL =
+  'https://console.firebase.google.com/project/master-proton-7c43l/authentication/users';
 
 export function OwnersCorner({
   user,
@@ -132,7 +147,6 @@ export function OwnersCorner({
   onProductsChanged,
   onExit,
 }: OwnersCornerProps) {
-  const [authMethod, setAuthMethod] = useState<AuthMethodTab>('password');
   const [passwordMode, setPasswordMode] = useState<PasswordMode>('signin');
   const [emailInput, setEmailInput] = useState(AUTHORIZED_OWNER_EMAIL);
   const [passwordInput, setPasswordInput] = useState('');
@@ -141,8 +155,10 @@ export function OwnersCorner({
 
   const [authLoading, setAuthLoading] = useState(false);
   const [authError, setAuthError] = useState('');
+  const [authErrorCode, setAuthErrorCode] = useState('');
   const [authNotice, setAuthNotice] = useState('');
   const [isOwnerAuthorized, setIsOwnerAuthorized] = useState(false);
+  const [isPasswordSession, setIsPasswordSession] = useState(false);
   const [checkingRole, setCheckingRole] = useState(true);
 
   const [tab, setTab] = useState<OwnerTab>('overview');
@@ -198,27 +214,35 @@ export function OwnersCorner({
 
   const verifyAuthorization = useCallback(async (targetUser: User | null) => {
     if (!targetUser) {
-      setIsOwnerAuthorized(false);
-      setCheckingRole(false);
-      return;
-    }
-
-    if (
-      targetUser.emailVerified &&
-      (targetUser.email || '').toLowerCase() === AUTHORIZED_OWNER_EMAIL.toLowerCase()
-    ) {
-      setIsOwnerAuthorized(true);
-      setCheckingRole(false);
-      return;
-    }
-
-    if (!targetUser.emailVerified) {
+      setIsPasswordSession(false);
       setIsOwnerAuthorized(false);
       setCheckingRole(false);
       return;
     }
 
     setCheckingRole(true);
+    let signedInWithPassword = false;
+    try {
+      const tokenResult = await targetUser.getIdTokenResult();
+      signedInWithPassword = tokenResult.signInProvider === 'password';
+    } catch {
+      signedInWithPassword = false;
+    }
+
+    setIsPasswordSession(signedInWithPassword);
+
+    if (!signedInWithPassword || !targetUser.emailVerified) {
+      setIsOwnerAuthorized(false);
+      setCheckingRole(false);
+      return;
+    }
+
+    if ((targetUser.email || '').toLowerCase() === AUTHORIZED_OWNER_EMAIL.toLowerCase()) {
+      setIsOwnerAuthorized(true);
+      setCheckingRole(false);
+      return;
+    }
+
     try {
       const snap = await getDoc(doc(db, 'admins', targetUser.uid));
       setIsOwnerAuthorized(snap.exists() && snap.data().active === true);
@@ -281,23 +305,10 @@ export function OwnersCorner({
     }
   }, [isOwnerAuthorized, loadOwnerData]);
 
-  const handleGoogleSignIn = async () => {
-    setAuthError('');
-    setAuthNotice('');
-    setAuthLoading(true);
-    try {
-      await signInWithPopup(auth, googleProvider);
-    } catch (err) {
-      const msg = mapFirebaseAuthError(err);
-      if (msg) setAuthError(msg);
-    } finally {
-      setAuthLoading(false);
-    }
-  };
-
   const handlePasswordSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setAuthError('');
+    setAuthErrorCode('');
     setAuthNotice('');
 
     const cleanEmail = emailInput.trim();
@@ -325,12 +336,14 @@ export function OwnersCorner({
         const cred = await createUserWithEmailAndPassword(auth, cleanEmail, passwordInput);
         await sendEmailVerification(cred.user).catch(() => null);
         setAuthNotice(
-          'ID created! We sent a verification link to your email. Click that link, then press "Refresh Verification" below.'
+          'Account created! Check your email for the verification link, click it, then press "I\u2019ve Verified \u2014 Refresh Access".'
         );
       }
       setPasswordInput('');
       setConfirmPasswordInput('');
     } catch (err) {
+      const code = (err as { code?: string })?.code || '';
+      setAuthErrorCode(code);
       setAuthError(mapFirebaseAuthError(err));
     } finally {
       setAuthLoading(false);
@@ -339,6 +352,7 @@ export function OwnersCorner({
 
   const handleForgotPassword = async () => {
     setAuthError('');
+    setAuthErrorCode('');
     setAuthNotice('');
     const cleanEmail = emailInput.trim();
     if (!cleanEmail) {
@@ -348,10 +362,82 @@ export function OwnersCorner({
     setAuthLoading(true);
     try {
       await sendPasswordResetEmail(auth, cleanEmail);
-      setAuthNotice(`Password reset link sent to ${cleanEmail}.`);
+      setAuthNotice(`Password link sent to ${cleanEmail}. Check inbox and spam folder.`);
     } catch (err) {
+      const code = (err as { code?: string })?.code || '';
+      setAuthErrorCode(code);
       setAuthError(mapFirebaseAuthError(err));
     } finally {
+      setAuthLoading(false);
+    }
+  };
+
+  const handleAttachPasswordToExistingAccount = async () => {
+    setAuthError('');
+    setAuthErrorCode('');
+    setAuthNotice('');
+
+    const cleanEmail = emailInput.trim();
+    if (!cleanEmail) {
+      setAuthError('Enter your owner email address first.');
+      return;
+    }
+    if (passwordInput.length < 6) {
+      setAuthError('Enter a password of at least 6 characters first.');
+      return;
+    }
+    if (passwordMode === 'create' && passwordInput !== confirmPasswordInput) {
+      setAuthError('Passwords do not match.');
+      return;
+    }
+
+    setAuthLoading(true);
+    let openedNewGoogleSession = false;
+    let completedPasswordSignIn = false;
+    try {
+      let targetUser: User;
+      const current = auth.currentUser;
+      if (current && (current.email || '').toLowerCase() === cleanEmail.toLowerCase()) {
+        const reauth = await reauthenticateWithPopup(current, googleProvider);
+        targetUser = reauth.user;
+      } else {
+        openedNewGoogleSession = true;
+        const cred = await signInWithPopup(auth, googleProvider);
+        targetUser = cred.user;
+      }
+
+      if ((targetUser.email || '').toLowerCase() !== cleanEmail.toLowerCase()) {
+        setAuthError(`Please choose the ${cleanEmail} account in the verification popup to save its password.`);
+        return;
+      }
+
+      const hasPasswordProvider = targetUser.providerData.some((p) => p.providerId === 'password');
+      if (hasPasswordProvider) {
+        await updatePassword(targetUser, passwordInput);
+      } else {
+        await linkWithCredential(
+          targetUser,
+          EmailAuthProvider.credential(cleanEmail, passwordInput)
+        );
+      }
+
+      await signOut(auth);
+      await signInWithEmailAndPassword(auth, cleanEmail, passwordInput);
+      completedPasswordSignIn = true;
+      setPasswordInput('');
+      setConfirmPasswordInput('');
+      setAuthNotice('Password saved! Signed in to Owner\u2019s Corner with Email & Password.');
+    } catch (err) {
+      const code = (err as { code?: string })?.code || '';
+      setAuthErrorCode(code);
+      const message = mapFirebaseAuthError(err);
+      if (message) {
+        setAuthError(message);
+      }
+    } finally {
+      if (!completedPasswordSignIn && openedNewGoogleSession) {
+        await signOut(auth).catch(() => null);
+      }
       setAuthLoading(false);
     }
   };
@@ -522,7 +608,7 @@ export function OwnersCorner({
     if (!user) return;
     setSavingSettings(true);
     const payload: StoreSettings = {
-      storeName: settingsDraft.storeName.trim().slice(0, VALIDATION_LIMITS.storeNameMax) || 'Naya Jeevan',
+      storeName: settingsDraft.storeName.trim().slice(0, VALIDATION_LIMITS.storeNameMax) || 'Nya Jiwan',
       tagline: settingsDraft.tagline.trim().slice(0, VALIDATION_LIMITS.taglineMax),
       bannerText: settingsDraft.bannerText.trim().slice(0, VALIDATION_LIMITS.bannerTextMax),
       bannerActive: Boolean(settingsDraft.bannerActive),
@@ -631,8 +717,8 @@ export function OwnersCorner({
     );
   }
 
-  // --- Gate 2: Not signed in ---
-  if (!user) {
+  // --- Gate 2: Not signed in OR currently signed in via Google (customers only) ---
+  if (!user || !isPasswordSession) {
     return (
       <div className="min-h-[calc(100vh-4rem)] flex items-center justify-center p-6 bg-[#F8F9F7]">
         <div className="max-w-md w-full bg-white border border-[#E0E5DC] p-7 md:p-9">
@@ -643,46 +729,95 @@ export function OwnersCorner({
             Owner&apos;s Corner
           </h1>
           <p className="text-sm text-[#526058] mt-1.5 leading-relaxed">
-            Restricted access for {storeSettings.storeName}. Sign in with your Owner ID and password, create your ID, or use Google Sign-In.
+            Restricted access for {storeSettings.storeName}. Only verified Email &amp; Password sign-in is allowed here — Google Sign-In accounts cannot open Owner&apos;s Corner.
           </p>
 
-          {/* Login Method Toggle */}
-          <div className="mt-5 grid grid-cols-2 p-1 bg-[#F1F3EE]">
-            <button
-              type="button"
-              onClick={() => {
-                setAuthMethod('password');
-                setAuthError('');
-                setAuthNotice('');
-              }}
-              className={`py-2 text-xs font-medium transition-colors cursor-pointer ${
-                authMethod === 'password'
-                  ? 'bg-white text-[#18221D]'
-                  : 'text-[#526058] hover:text-[#18221D]'
-              }`}
-            >
-              ID &amp; Password
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setAuthMethod('google');
-                setAuthError('');
-                setAuthNotice('');
-              }}
-              className={`py-2 text-xs font-medium transition-colors cursor-pointer ${
-                authMethod === 'google'
-                  ? 'bg-white text-[#18221D]'
-                  : 'text-[#526058] hover:text-[#18221D]'
-              }`}
-            >
-              Google Sign-In
-            </button>
-          </div>
+          {user && !isPasswordSession && (
+            <div className="mt-4 p-3 bg-[#FDF6E9] border border-[#E9D3A8] text-xs text-[#9A6B25] leading-relaxed flex flex-col gap-2">
+              <span>
+                Currently signed in via Google as <span className="font-mono-nums">{user.email}</span>. Google accounts cannot access Owner&apos;s Corner.
+              </span>
+              <button
+                type="button"
+                onClick={handleSignOut}
+                className="self-start underline font-medium cursor-pointer"
+              >
+                Sign out Google session
+              </button>
+            </div>
+          )}
 
           {authError && (
-            <div className="mt-4 p-3 bg-[#FEF3F2] border border-[#FECDCA] text-xs text-[#B42318] leading-relaxed">
-              {authError}
+            <div className="mt-4 p-3 bg-[#FEF3F2] border border-[#FECDCA] text-xs text-[#B42318] leading-relaxed space-y-2.5">
+              <p>{authError}</p>
+              {authErrorCode === 'auth/operation-not-allowed' && (
+                <a
+                  href={FIREBASE_AUTH_PROVIDERS_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-block underline font-medium text-[#8B1A12]"
+                >
+                  Open Firebase Sign-in Method Settings
+                </a>
+              )}
+              {authErrorCode === 'auth/email-already-in-use' && (
+                <div className="flex flex-col gap-2">
+                  <button
+                    type="button"
+                    disabled={authLoading}
+                    onClick={handleAttachPasswordToExistingAccount}
+                    className="w-full h-9 px-3 text-xs font-medium text-white bg-[#1F4A38] hover:bg-[#17382A] disabled:opacity-60 cursor-pointer"
+                  >
+                    Save this password on existing account
+                  </button>
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                    <button
+                      type="button"
+                      onClick={handleForgotPassword}
+                      className="underline font-medium text-[#8B1A12] cursor-pointer"
+                    >
+                      Send password link to email
+                    </button>
+                    <a
+                      href={FIREBASE_AUTH_USERS_URL}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="underline font-medium text-[#8B1A12]"
+                    >
+                      Manage users in Firebase Console
+                    </a>
+                  </div>
+                </div>
+              )}
+              {(authErrorCode === 'auth/invalid-credential' ||
+                authErrorCode === 'auth/wrong-password' ||
+                authErrorCode === 'auth/user-not-found') && (
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                  <button
+                    type="button"
+                    disabled={authLoading}
+                    onClick={() => {
+                      setPasswordMode('create');
+                      setAuthError('');
+                      setAuthErrorCode('');
+                      setConfirmPasswordInput('');
+                      setAuthNotice(
+                        'Confirm your password below, then click "Save password on existing account (no delete)".'
+                      );
+                    }}
+                    className="underline font-medium text-[#1F4A38] cursor-pointer"
+                  >
+                    Set / update password on existing account
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleForgotPassword}
+                    className="underline font-medium text-[#8B1A12] cursor-pointer"
+                  >
+                    Send password link to email
+                  </button>
+                </div>
+              )}
             </div>
           )}
 
@@ -692,138 +827,131 @@ export function OwnersCorner({
             </div>
           )}
 
-          {authMethod === 'password' ? (
-            <form onSubmit={handlePasswordSubmit} className="mt-5 space-y-3.5 text-sm">
-              <div className="flex items-center gap-4 text-xs border-b border-[#E0E5DC] pb-2">
+          <form onSubmit={handlePasswordSubmit} className="mt-5 space-y-3.5 text-sm">
+            <div className="flex items-center gap-4 text-xs border-b border-[#E0E5DC] pb-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setPasswordMode('signin');
+                  setAuthError('');
+                  setAuthErrorCode('');
+                }}
+                className={`pb-1 cursor-pointer ${
+                  passwordMode === 'signin'
+                    ? 'font-semibold text-[#1F4A38] border-b-2 border-[#1F4A38] -mb-[9px]'
+                    : 'text-[#526058]'
+                }`}
+              >
+                Sign In
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setPasswordMode('create');
+                  setAuthError('');
+                  setAuthErrorCode('');
+                }}
+                className={`pb-1 cursor-pointer ${
+                  passwordMode === 'create'
+                    ? 'font-semibold text-[#1F4A38] border-b-2 border-[#1F4A38] -mb-[9px]'
+                    : 'text-[#526058]'
+                }`}
+              >
+                Create Account
+              </button>
+            </div>
+
+            <div>
+              <label htmlFor="owner-email" className="block text-xs font-medium text-[#18221D] mb-1">
+                Owner User ID (Email)
+              </label>
+              <input
+                id="owner-email"
+                type="email"
+                required
+                value={emailInput}
+                onChange={(e) => setEmailInput(e.target.value)}
+                placeholder="labheshchandra@gmail.com"
+                className="w-full h-10 px-3 border border-[#D4DBD0] focus:outline-none focus:border-[#1F4A38]"
+              />
+            </div>
+
+            <div>
+              <label htmlFor="owner-pass" className="block text-xs font-medium text-[#18221D] mb-1">
+                Password
+              </label>
+              <div className="relative">
+                <input
+                  id="owner-pass"
+                  type={showPassword ? 'text' : 'password'}
+                  required
+                  minLength={6}
+                  value={passwordInput}
+                  onChange={(e) => setPasswordInput(e.target.value)}
+                  placeholder={passwordMode === 'create' ? 'Create strong password (min 6 chars)' : 'Enter password'}
+                  className="w-full h-10 pl-3 pr-10 border border-[#D4DBD0] focus:outline-none focus:border-[#1F4A38]"
+                />
                 <button
                   type="button"
-                  onClick={() => {
-                    setPasswordMode('signin');
-                    setAuthError('');
-                  }}
-                  className={`pb-1 cursor-pointer ${
-                    passwordMode === 'signin'
-                      ? 'font-semibold text-[#1F4A38] border-b-2 border-[#1F4A38] -mb-[9px]'
-                      : 'text-[#526058]'
-                  }`}
+                  onClick={() => setShowPassword((prev) => !prev)}
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#526058] hover:text-[#18221D] cursor-pointer"
                 >
-                  Sign In
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setPasswordMode('create');
-                    setAuthError('');
-                  }}
-                  className={`pb-1 cursor-pointer ${
-                    passwordMode === 'create'
-                      ? 'font-semibold text-[#1F4A38] border-b-2 border-[#1F4A38] -mb-[9px]'
-                      : 'text-[#526058]'
-                  }`}
-                >
-                  Create ID
+                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                 </button>
               </div>
+            </div>
 
+            {passwordMode === 'create' && (
               <div>
-                <label htmlFor="owner-email" className="block text-xs font-medium text-[#18221D] mb-1">
-                  Owner User ID (Email)
+                <label htmlFor="owner-pass-confirm" className="block text-xs font-medium text-[#18221D] mb-1">
+                  Confirm Password
                 </label>
                 <input
-                  id="owner-email"
-                  type="email"
+                  id="owner-pass-confirm"
+                  type={showPassword ? 'text' : 'password'}
                   required
-                  value={emailInput}
-                  onChange={(e) => setEmailInput(e.target.value)}
-                  placeholder="labheshchandra@gmail.com"
+                  minLength={6}
+                  value={confirmPasswordInput}
+                  onChange={(e) => setConfirmPasswordInput(e.target.value)}
+                  placeholder="Re-enter password"
                   className="w-full h-10 px-3 border border-[#D4DBD0] focus:outline-none focus:border-[#1F4A38]"
                 />
               </div>
+            )}
 
-              <div>
-                <label htmlFor="owner-pass" className="block text-xs font-medium text-[#18221D] mb-1">
-                  Password
-                </label>
-                <div className="relative">
-                  <input
-                    id="owner-pass"
-                    type={showPassword ? 'text' : 'password'}
-                    required
-                    minLength={6}
-                    value={passwordInput}
-                    onChange={(e) => setPasswordInput(e.target.value)}
-                    placeholder={passwordMode === 'create' ? 'Create password (min 6 chars)' : 'Enter password'}
-                    className="w-full h-10 pl-3 pr-10 border border-[#D4DBD0] focus:outline-none focus:border-[#1F4A38]"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowPassword((prev) => !prev)}
-                    aria-label={showPassword ? 'Hide password' : 'Show password'}
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#526058] hover:text-[#18221D] cursor-pointer"
-                  >
-                    {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                  </button>
-                </div>
-              </div>
+            <button
+              type="submit"
+              disabled={authLoading}
+              className="w-full h-11 text-sm font-medium text-white bg-[#1F4A38] hover:bg-[#17382A] disabled:opacity-60 transition-colors cursor-pointer"
+            >
+              {authLoading
+                ? 'Please wait...'
+                : passwordMode === 'create'
+                  ? 'Create Owner Account'
+                  : 'Sign In to Owner\u2019s Corner'}
+            </button>
 
-              {passwordMode === 'create' && (
-                <div>
-                  <label htmlFor="owner-pass-confirm" className="block text-xs font-medium text-[#18221D] mb-1">
-                    Confirm Password
-                  </label>
-                  <input
-                    id="owner-pass-confirm"
-                    type={showPassword ? 'text' : 'password'}
-                    required
-                    minLength={6}
-                    value={confirmPasswordInput}
-                    onChange={(e) => setConfirmPasswordInput(e.target.value)}
-                    placeholder="Re-enter password"
-                    className="w-full h-10 px-3 border border-[#D4DBD0] focus:outline-none focus:border-[#1F4A38]"
-                  />
-                </div>
-              )}
-
-              <button
-                type="submit"
-                disabled={authLoading}
-                className="w-full h-11 text-sm font-medium text-white bg-[#1F4A38] hover:bg-[#17382A] disabled:opacity-60 transition-colors cursor-pointer"
-              >
-                {authLoading
-                  ? 'Please wait...'
-                  : passwordMode === 'create'
-                    ? 'Create Owner ID'
-                    : 'Sign In to Owner\u2019s Corner'}
-              </button>
-
-              {passwordMode === 'signin' && (
-                <button
-                  type="button"
-                  onClick={handleForgotPassword}
-                  className="w-full text-center text-xs text-[#526058] hover:text-[#1F4A38] hover:underline cursor-pointer"
-                >
-                  Forgot password? Send reset link
-                </button>
-              )}
-            </form>
-          ) : (
-            <div className="mt-5 space-y-4">
-              <div className="p-3.5 bg-[#F8F9F7] border border-[#E0E5DC] text-xs text-[#526058]">
-                Authorized Owner ID:{' '}
-                <span className="font-mono-nums text-[#18221D] font-medium">
-                  {AUTHORIZED_OWNER_EMAIL}
-                </span>
-              </div>
+            {passwordMode === 'create' && (
               <button
                 type="button"
                 disabled={authLoading}
-                onClick={handleGoogleSignIn}
-                className="w-full h-11 text-sm font-medium text-white bg-[#1F4A38] hover:bg-[#17382A] disabled:opacity-60 transition-colors cursor-pointer"
+                onClick={handleAttachPasswordToExistingAccount}
+                className="w-full h-10 text-xs font-medium text-[#1F4A38] border border-[#1F4A38] hover:bg-[#EEF4F0] disabled:opacity-60 transition-colors cursor-pointer"
               >
-                {authLoading ? 'Signing in...' : 'Sign In with Owner Google Account'}
+                Save password on existing account (no delete)
               </button>
-            </div>
-          )}
+            )}
+
+            <button
+              type="button"
+              onClick={handleForgotPassword}
+              disabled={authLoading}
+              className="w-full text-center text-xs text-[#526058] hover:text-[#1F4A38] hover:underline disabled:opacity-60 cursor-pointer"
+            >
+              Set / Reset password via email link
+            </button>
+          </form>
 
           <button
             type="button"
@@ -1512,18 +1640,22 @@ export function OwnersCorner({
                       </div>
                       <div>
                         <label htmlFor="st-phone" className="block text-xs font-medium text-[#18221D] mb-1">
-                          Contact Phone
+                          Contact &amp; WhatsApp Number
                         </label>
                         <input
                           id="st-phone"
-                          type="text"
+                          type="tel"
                           maxLength={VALIDATION_LIMITS.contactPhoneMax}
                           value={settingsDraft.contactPhone}
                           onChange={(e) =>
                             setSettingsDraft((s) => ({ ...s, contactPhone: e.target.value }))
                           }
+                          placeholder="+91 98XXXXXXXX"
                           className="w-full h-10 px-3 border border-[#D4DBD0] font-mono-nums focus:outline-none focus:border-[#1F4A38]"
                         />
+                        <p className="text-[11px] text-[#526058] mt-1">
+                          Powers Call &amp; WhatsApp buttons on the website.
+                        </p>
                       </div>
                     </div>
 
@@ -1562,7 +1694,7 @@ export function OwnersCorner({
                         onChange={(e) =>
                           setSettingsDraft((s) => ({ ...s, bannerText: e.target.value }))
                         }
-                        placeholder="Naya Jeevan seasonal sale live — free delivery above ₹999"
+                        placeholder="Nya Jiwan seasonal sale live — free delivery above ₹999"
                         className="w-full h-10 px-3 border border-[#D4DBD0] focus:outline-none focus:border-[#1F4A38]"
                       />
                     </div>

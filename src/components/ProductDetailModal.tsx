@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
-import { Minus, Plus, X } from 'lucide-react';
+import { MessageCircle, Minus, Plus, X } from 'lucide-react';
 import {
+  buildWhatsAppUrl,
   formatINR,
   getDiscountPercent,
   getEffectivePrice,
@@ -10,12 +11,16 @@ import { ProductArtwork } from './ProductArtwork';
 
 interface ProductDetailModalProps {
   product: ProductRecord | null;
+  storeName: string;
+  contactPhone: string;
   onClose: () => void;
   onAddToBag: (product: ProductRecord, quantity: number) => void;
 }
 
 export function ProductDetailModal({
   product,
+  storeName,
+  contactPhone,
   onClose,
   onAddToBag,
 }: ProductDetailModalProps) {
@@ -39,6 +44,10 @@ export function ProductDetailModal({
   const effectivePrice = getEffectivePrice(product);
   const discountPct = getDiscountPercent(product);
   const outOfStock = product.stock <= 0;
+  const whatsappUrl = buildWhatsAppUrl(
+    contactPhone,
+    `Hello ${storeName}, I would like to enquire about ${product.name} (${product.weight}, ${formatINR(effectivePrice)}).`
+  );
 
   return (
     <div
@@ -147,6 +156,18 @@ export function ProductDetailModal({
               {outOfStock ? 'Currently Unavailable' : `Add to Bag · ${formatINR(effectivePrice * quantity)}`}
             </button>
           </div>
+
+          {whatsappUrl && (
+            <a
+              href={whatsappUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="mt-3 w-full h-10 inline-flex items-center justify-center gap-2 text-xs font-medium text-[#1F4A38] border border-[#1F4A38] hover:bg-[#EEF4F0] transition-colors"
+            >
+              <MessageCircle className="w-3.5 h-3.5" />
+              <span>Order / Ask on WhatsApp</span>
+            </a>
+          )}
 
           <div className="mt-7 pt-5 border-t border-[#E0E5DC] space-y-4 text-sm">
             {product.ingredients && (

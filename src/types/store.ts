@@ -175,13 +175,13 @@ export interface AdminMemberRecord {
 }
 
 export const DEFAULT_STORE_SETTINGS: StoreSettings = {
-  storeName: 'Naya Jeevan',
-  tagline: 'Pure Naya Jeevan Ayurvedic products — browse our latest collection and order directly.',
+  storeName: 'Nya Jiwan',
+  tagline: 'Pure Nya Jiwan Ayurvedic products — browse our latest collection and order directly.',
   bannerText: '',
   bannerActive: false,
   freeDeliveryThreshold: 999,
   deliveryFee: 60,
-  contactPhone: '',
+  contactPhone: '+91 7734021369',
   contactEmail: 'labheshchandra@gmail.com',
   address: '',
   businessHours: '',
@@ -253,4 +253,25 @@ export function sanitizeSlugId(raw: string): string {
     .replace(/^-+|-+$/g, '')
     .slice(0, 64);
   return cleaned || `item-${Date.now()}`;
+}
+
+export function normalizePhoneDigits(raw: string): string {
+  const digits = raw.replace(/\D/g, '');
+  if (digits.length === 10) {
+    return `91${digits}`;
+  }
+  return digits;
+}
+
+export function buildTelUrl(raw: string): string {
+  const cleaned = raw.trim().replace(/[^\d+]/g, '');
+  if (cleaned.replace(/\D/g, '').length < 7) return '';
+  return `tel:${cleaned}`;
+}
+
+export function buildWhatsAppUrl(raw: string, message?: string): string {
+  const digits = normalizePhoneDigits(raw);
+  if (digits.length < 10) return '';
+  const base = `https://wa.me/${digits}`;
+  return message ? `${base}?text=${encodeURIComponent(message)}` : base;
 }

@@ -1,9 +1,10 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { Check, Minus, Plus, Trash2, X } from 'lucide-react';
+import { Check, MessageCircle, Minus, Plus, Trash2, X } from 'lucide-react';
 import { signInWithPopup, type User } from 'firebase/auth';
 import { doc, getDoc, serverTimestamp, setDoc } from 'firebase/firestore';
 import { auth, db, googleProvider, handleFirestoreError, OperationType } from '../lib/firebase';
 import {
+  buildWhatsAppUrl,
   formatINR,
   PAYMENT_MODES,
   VALIDATION_LIMITS,
@@ -617,10 +618,28 @@ export function CartDrawer({
               </div>
             </div>
 
+            {buildWhatsAppUrl(
+              settings.contactPhone,
+              `Hello ${settings.storeName}, I placed order ${receipt.orderRef} (${receipt.itemCount} items, ${formatINR(receipt.totalAmount)}, ${receipt.paymentMode}). Name: ${receipt.customerName}, Phone: ${receipt.phone}.`
+            ) && (
+              <a
+                href={buildWhatsAppUrl(
+                  settings.contactPhone,
+                  `Hello ${settings.storeName}, I placed order ${receipt.orderRef} (${receipt.itemCount} items, ${formatINR(receipt.totalAmount)}, ${receipt.paymentMode}). Name: ${receipt.customerName}, Phone: ${receipt.phone}.`
+                )}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="mt-7 w-full h-11 inline-flex items-center justify-center gap-2 text-sm font-medium text-[#1F4A38] border border-[#1F4A38] hover:bg-[#EEF4F0] transition-colors"
+              >
+                <MessageCircle className="w-4 h-4" />
+                <span>Send Order on WhatsApp</span>
+              </a>
+            )}
+
             <button
               type="button"
               onClick={handleClose}
-              className="mt-7 w-full h-11 text-sm font-medium text-white bg-[#1F4A38] hover:bg-[#17382A] transition-colors cursor-pointer"
+              className="mt-3 w-full h-11 text-sm font-medium text-white bg-[#1F4A38] hover:bg-[#17382A] transition-colors cursor-pointer"
             >
               Continue Browsing
             </button>

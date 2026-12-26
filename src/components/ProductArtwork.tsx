@@ -65,7 +65,7 @@ export function ProductArtwork({
           ) : null}
         </div>
         <span className="font-mono-nums text-xs text-[#526058]">
-          {weight || 'Naya Jeevan'}
+          {weight || 'Nya Jiwan'}
         </span>
       </div>
     </div>
